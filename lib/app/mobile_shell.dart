@@ -92,7 +92,12 @@ class _MobileShellState extends State<MobileShell> {
         body: GestureDetector(
           // Left-edge horizontal drag opens/closes the drawer (push-pull).
           onHorizontalDragStart: (d) {
-            if (d.globalPosition.dx > 40 && !drawerOpen) return;
+            // §7.1 axis lock + edge priority: edge starts (<=20px) always
+            // engage ("随时可滑回"); elsewhere require a horizontal-dominant
+            // start. Vertical-content conflicts are settled by Flutter's
+            // gesture arena (vertical scrollables win vertical moves).
+            final edge = d.globalPosition.dx <= 20;
+            if (!edge && !drawerOpen && d.globalPosition.dx > 40) return;
             _dragging = true;
             _drag = drawerOpen ? 1.0 : 0.0;
           },
