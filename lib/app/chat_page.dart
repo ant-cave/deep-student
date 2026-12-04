@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../protocol.dart';
 import 'block_events.dart';
+import '../chat/events.dart';
 import 'markdown_lite.dart';
 import 'views.dart';
 
@@ -58,14 +59,35 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
+  /// Sequence-aware pipeline (upstream handleBackendEventWithSequence):
+  /// dedup / out-of-order buffering / gap flush before the reducer.
+  final EventSequencer _sequencer = EventSequencer();
+
   void _onEvent(String event, Object? payload) {
     if (_session == null) return;
     if (_activeEventChannel != null && event == _activeEventChannel && payload is Map) {
-      _reducer?.applyBlockEvent(payload);
+      final ev = BackendEvent.tryParse(payload);
+      if (ev != null) {
+        _sequencer.handle(ev, (ordered) {
+          _reducer?.applyBlockEvent(({
+            ...payload as Map<Object?, Object?>,
+            'sequenceId': ordered.sequenceId,
+            'type': ordered.type,
+            'phase': ordered.phase,
+            if (ordered.blockId != null) 'blockId': ordered.blockId,
+            if (ordered.chunk != null) 'chunk': ordered.chunk,
+            if (ordered.error != null) 'error': ordered.error,
+          }));
+        });
+      } else {
+        _reducer?.applyBlockEvent(payload);
+      }
     } else if (_activeSessionChannel != null &&
         event == _activeSessionChannel &&
         payload is Map) {
       final type = _reducer?.applySessionEvent(payload);
+      if (type == sessStreamStart) _sequencer.reset(); // fresh sequence window per round
+      if (type == sessStreamComplete) _sequencer.skipGapAndFlush((e) {}); // tail flush
       if (type == sessStreamComplete || type == sessStreamError || type == sessStreamCancelled) {
         if (mounted) setState(() => _sending = false);
       }
