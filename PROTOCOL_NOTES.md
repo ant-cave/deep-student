@@ -1,0 +1,84 @@
+# Deep Student WebUI WebSocket 协议笔记（供第二阶段写 UI 用）
+
+来源：上游仓库只读精读（`web/shared/wire.ts`、`web/server/ws.ts`、`web/server/gateway.ts`、`web/server/auth.ts`、`docs/WEBUI-AND-PWA.md`、`web/client/bootstrap.ts`、`electron/shell/bridge-messages.ts`）。本文件是 Flutter 客户端的协议规格参考。
+
+## 1. 端点与鉴权
+
+- 传输：`ws(s)://<host>/api/ws`，RFC 6455，服务端是零依赖自研实现（`web/server/ws.ts`）。
+- 鉴权三种携带方式（任一即可，常量时间比对）：
+  - `?token=<DS_WEB_TOKEN>` 查询参数（首次访问换 Cookie）
+  - `Authorization: Bearer <token>`
+  - Cookie `ds_web_session=<sessionToken>`（由 `POST /api/auth/session` 下发，30 天，HMAC v1 格式）
+- `DS_WEB_NO_AUTH=1` / `--no-auth` 关闭鉴权（MVP 冒烟即用此模式）。
+- `/api/ws` Upgrade 单独校验：先同源（`Origin` host vs `Host` 头，无 Origin 视为同源），再鉴权；失败分别 403 / 401。
+- 爆破限流：同客户端 60s 内失败 15 次 → 429 + Retry-After。
+- 反向代理要求：`Host` 透传对外域名、Upgrade/Connection 透传、`Range` 透传；改写 Host 需 `DS_WEB_TRUST_PROXY=1`。
+
+## 2. 消息模型（RendererToMain / MainToRenderer）
+
+与 Electron 桌面共用同一套 IPC 协议（`electron/shell/bridge-messages.ts`），WebUI 只是换了传输层。
+
+### 出站（客户端 → Host）
+
+- **invoke（JSON 载荷）**：UTF-8 文本帧，JSON：
+  `{type:'invoke', cmd, callback, error, payload:{contentType:'application/json', data:<JSON文本>}, headers:{小写键}}`
+- **invoke（二进制载荷）**：二进制帧 `[u32be 头长度][UTF-8 JSON 头][原始字节]`，头：
+  `{wire:'invoke-raw', cmd, callback, error, headers}`
+- 约束（服务端 `checkInvokeMessage` 校验）：
+  - `callback`/`error` 必须是 u32 (0..0xffffffff)，惯例 `crypto.getRandomValues` 生成、不为 0
+  - `cmd` 非空字符串，≤1024 字符
+  - headers 总长（键+值）≤1MB；JSON 载荷按 UTF-16 码元、二进制按字节 ≤320MB
+  - 其他出站类型（drag-drop 等）WebUI 服务端直接忽略；二进制帧 wire 只认 `invoke-raw`
+
+### 入站（Host → 客户端）
+
+- **result**（文本帧 JSON）：`{type:'result', callbackId, otherId, body:{kind:'json',data:<JSON文本>}, diagnostic?}`
+  - 成功：`callbackId = 请求的 callback`，`otherId = 请求的 error`
+  - 失败：`callbackId = 请求的 error`，`otherId = 请求的 callback`（另一个 id 随之注销）
+  - body `kind:'json'` 的 data 是字符串，需再 jsonDecode 一次得到实际值
+- **result-raw**（二进制帧）：头 `{wire:'result-raw', callbackId, otherId}` + 原始字节（`body.kind:'raw'`）
+- **callback**：文本 `{type:'callback', id, body}`；二进制头 `{wire:'callback-raw', id}`（`Channel.send`/runCallback）
+- **channel**：`{type:'channel', id, index, body?}`（body 缺省 = 通道结束）；二进制头 `{wire:'channel-raw', id, index}`
+- **listen-js / emit-js / window-drag-start**：事件监听注册 / 事件载荷（payload 为已序列化 JSON 文本）/ 拖动模拟
+- 解压：若协商了 permessage-deflate，文本帧可能带 RSV1 压缩（服务端只在 ≥256 字节时压缩，`no_context_takeover`）；二进制帧永不压缩。客户端可以不协商 deflate（不发 `Sec-WebSocket-Extensions`），服务端就不压。
+
+## 3. 连接生命周期
+
+- **outbound 排队冲刷**：`bootstrap.ts` 允许 socket open 前发 invoke——入 `outboundQueue`，`open` 事件里立刻顺序冲刷并把超时的（>出队上限时间）reject。Dart 实现已对齐（`DsProtocolClient.invoke` 可在 connect() 前调用）。
+- 重连：指数退避 500ms×1.8^n（±15% 抖动），上限 10s；重连后必须**重发所有 activeListeners 的 `plugin:event|listen`**，且每次用全新随机 callback/error id（不能复用 0）。
+- 心跳：服务端每 25s 发 PING，两个周期无任何入站帧则断开；客户端任意入站帧都会重置计数（客户端可以只靠被动 PONG）。
+- 服务端 payload 上限 320MB，写队列超过 2×maxPayload 直接断开。
+- 多标签页复用：每条 WS 是一个独立 tab，服务端多路复用到虚拟窗口 `main`；callback id 是 tab-local 的。
+
+## 4. 命令（cmd）清单要点
+
+- cmd 形如 `plugin:app|version`、`plugin:event|listen`、`get_setting`、`chat_v2_*` 等；完整契约在 `contracts/ipc/*.json`（F1-kernel / F2-shell / F3-storage / F4-security / L01-L19），生成物在 `contracts/ipc/generated/*.ts`。
+- 内置插件在 `electron/shell/runtime.ts` + `web/server/gateway.ts`（WebUI 覆盖：path/app/resources/fs/http/event/notification/updater/global-shortcut/process）。
+- WebUI 下不可用：`browser.*` 系列（直接抛错）、`plugin:default_window_icon`、`fetch_data_store_identifiers` 等（见 gateway.ts 的 createPure*Plugin / createNoop*Plugin）。
+- 客户端本地应答（不用发到服务端）：`plugin:window|*`、`plugin:dialog|*`、`plugin:clipboard-manager|*`、`plugin:opener|*`（bootstrap.ts 里浏览器直接回 result）。
+- 已实测可用命令（MVP 冒烟）：
+  - `plugin:app|version`（args `{}` 或 null）→ `"0.20.20"`
+  - `plugin:app|name` → 产品名
+- 事件监听：`plugin:event|listen` args `{event, target, handler}`；target 用 `{kind:'Any'}` 可收全部广播。
+
+## 5. 非 WS 的 HTTP 端点（第二阶段 UI 需要）
+
+- `GET /api/protocol/<scheme>/<encodedPath>?mime=...`：文件资源流式读取（206 Range，单区间上限 1000KiB，multipart 多区间）。**用路径段传 path，不要 `?path=`**（会与后续 `?mime=` 冲突）。
+- `POST /api/files/stage`：上传文件到服务端暂存（≤200MiB，需同源），随后发 `tauri://drag-drop` 事件。
+- `POST /api/files/prepare-save` / `GET /api/files/export/<id>`：导出（exportId 30 分钟有效）。
+- 事件流式 PDF/媒体：`pdfstream` / `filestream` scheme 走上面的 protocol 端点。
+
+## 6. Dart 实现对应文件（~/ds_flutter_client）
+
+- `lib/wire.dart`：帧编解码（encodeRendererMessage / decodeMainMessage），对齐 wire.ts 全部字段。
+- `lib/client.dart`：`DsProtocolClient`——连接、鉴权（现用 no-auth 模式）、outbound 队列冲刷、callback/error 双路由分发、超时。
+- `lib/main.dart`：最简冒烟页（连接 → invoke app version/name → 显示结果）。
+- `bin/smoke.dart`：CLI 冒烟（dart run）。
+- `test/wire_test.dart`：6 个帧编解码单元测试。
+- 依赖仅 `web_socket_channel`。
+
+## 7. 环境备忘（算力机）
+
+- Node 24 在 `/opt/node24`（系统 node 22 不支持 host 需要的 `zlib.zstdCompress`，必须用 24 跑 `--experimental-strip-types`）。
+- WebUI Host 启动：`cd ~/deep-student && /opt/node24/bin/node --experimental-strip-types web/server/main.ts --no-auth --host 127.0.0.1 --port 1428`（默认端口 1428；日志 /tmp/webhost.log）。
+- Android SDK：`/root/android-sdk`（platform 36 + build-tools 35.0.0 + NDK r27 手动装于 ndk/27.0.12077973，licenses 已签）；`ANDROID_HOME=/root/android-sdk`，Flutter 3.35.3 在 `/opt/flutter`。
