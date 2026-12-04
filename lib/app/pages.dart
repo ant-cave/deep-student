@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'views.dart';
 import 'chat_page.dart' as chat;
+import 'flashcards_page.dart' as fc;
 import 'learning_hub_page.dart' as hub;
 import '../protocol.dart';
 
@@ -9,6 +10,7 @@ import '../protocol.dart';
 Widget buildPage(BuildContext context, DsView view, {DsProtocolClient? client}) {
   if (view == DsView.chatV2) return chat.ChatPage(client: client);
   if (view == DsView.learningHub) return hub.LearningHubPage(client: client);
+  if (view == DsView.flashcards) return fc.FlashcardsPage(client: client);
   return PlaceholderPage(view: view);
 }
 
