@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'views.dart';
 import 'pages.dart';
+import 'back_background.dart';
 import 'app_launcher.dart';
 
 /// Mobile shell: three-screen push-pull layout (drawer ← main view), 1:1
@@ -24,7 +25,10 @@ const dsSettleDuration = Duration(milliseconds: 300);
 final Curve dsSettleCurve = Curves.easeOutCubic; // ≈ cubic-bezier(0.22,1,0.36,1)
 
 class _MobileShellState extends State<MobileShell> {
-  static const drawerWidthFactor = 0.78;
+  // §7.1: drawer = container - 60px main-content peek, min 280px
+  // (MobileSlidingLayout sidebarWidth='auto', mainContentPeekWidth 60).
+  static const mainContentPeekWidth = 60.0;
+  static const drawerMinWidth = 280.0;
 
   DsView currentView = DsView.chatV2;
   bool drawerOpen = false;
@@ -33,7 +37,10 @@ class _MobileShellState extends State<MobileShell> {
   // Directional page transition (upstream viewNavDirection: forward +1 / back -1).
   bool _lastNavWasBack = false;
 
-  double get drawerWidth => MediaQuery.sizeOf(context).width * drawerWidthFactor;
+  double get drawerWidth {
+    final w = MediaQuery.sizeOf(context).width;
+    return (w - mainContentPeekWidth).clamp(drawerMinWidth, w);
+  }
 
   void openDrawer() => setState(() => drawerOpen = true);
   void closeDrawer() => setState(() => drawerOpen = false);
@@ -46,7 +53,9 @@ class _MobileShellState extends State<MobileShell> {
     });
   }
 
-  /// Android back: drawer → close; non-home page → home; home → system.
+  /// §7.2 back priority chain (androidBackCoordinator semantics):
+  /// drawer (overlay) → close; view-level: non-home page → home;
+  /// navigation fallback on chat-v2: moveTaskToBack (退后台，不杀进程).
   Future<bool> _onWillPop() async {
     if (drawerOpen) {
       closeDrawer();
@@ -59,14 +68,14 @@ class _MobileShellState extends State<MobileShell> {
       });
       return false;
     }
-    return true; // chat-v2: let system handle (exit)
+    // chat-v2: 退到后台而非退出（上游 native moveTaskToBack）。
+    BackToBackground.moveTaskToBack();
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final width = media.size.width;
-    final dw = width * drawerWidthFactor;
+    final dw = drawerWidth; // §7.1: container − 60px peek, min 280px
     final progress = _dragging ? _drag : (drawerOpen ? 1.0 : 0.0);
     final animProgress = _dragging ? progress : progress;
 
@@ -95,10 +104,18 @@ class _MobileShellState extends State<MobileShell> {
           },
           onHorizontalDragEnd: (d) {
             if (!_dragging) return;
+            // §7.1 fling: |v| > 0.30 px/ms switches regardless of distance
+            // (Flutter gives px/s; 0.30 px/ms == 300 px/s); otherwise the
+            // 0.3-of-width distance threshold decides.
             final v = d.primaryVelocity ?? 0;
+            final fling = v.abs() > 300;
+            final pastThreshold = _drag.abs() > 0.3;
+            final opened = _drag > 0;
             setState(() {
               _dragging = false;
-              drawerOpen = v > 200 || (v.abs() <= 200 && _drag > 0.5);
+              drawerOpen = fling
+                  ? (opened || v > 0)
+                  : (pastThreshold ? opened : drawerOpen);
               _drag = 0;
             });
           },

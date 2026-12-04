@@ -54,9 +54,9 @@ class AppLauncher extends StatelessWidget {
             crossAxisCount: 3,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.15,
+            // §7.3: grid gap 2px (upstream gap-[2px])
+            mainAxisSpacing: 2,
+            crossAxisSpacing: 2,
             children: [
               for (final view in DsViewMeta.launcherOrder)
                 _LauncherTile(
@@ -95,24 +95,29 @@ class _LauncherTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12), // §7.3 rounded-xl
       child: Container(
+        constraints: const BoxConstraints(minHeight: 56), // §7.3 min-h 56px
         decoration: BoxDecoration(
-          color: selected ? scheme.primaryContainer.withValues(alpha: 0.5) : scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
+          // §7.3 active: bg primary/0.14 + inset ring primary/0.28
+          color: selected ? scheme.primary.withValues(alpha: 0.14) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: selected
+              ? Border.all(color: scheme.primary.withValues(alpha: 0.28), width: 1)
+              : null,
         ),
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(_icon, size: 26, color: selected ? scheme.primary : scheme.onSurfaceVariant),
+            Icon(_icon, size: 22, color: selected ? scheme.primary : scheme.onSurfaceVariant),
             const SizedBox(height: 6),
             Text(
               view.launcherLabel,
               style: TextStyle(
-                fontSize: 12,
-                color: selected ? scheme.primary : scheme.onSurface,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                fontSize: 12, // §7.3 text-xs
+                fontWeight: FontWeight.w500,
+                color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
