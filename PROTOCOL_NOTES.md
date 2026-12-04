@@ -82,3 +82,17 @@
 - Node 24 在 `/opt/node24`（系统 node 22 不支持 host 需要的 `zlib.zstdCompress`，必须用 24 跑 `--experimental-strip-types`）。
 - WebUI Host 启动：`cd ~/deep-student && /opt/node24/bin/node --experimental-strip-types web/server/main.ts --no-auth --host 127.0.0.1 --port 1428`（默认端口 1428；日志 /tmp/webhost.log）。
 - Android SDK：`/root/android-sdk`（platform 36 + build-tools 35.0.0 + NDK r27 手动装于 ndk/27.0.12077973，licenses 已签）；`ANDROID_HOME=/root/android-sdk`，Flutter 3.35.3 在 `/opt/flutter`。
+
+## 8. 聊天流式事件帧（B2 实测探明，2026-12-05）
+
+- 聊天流**不走** wire 的 channel/callback 帧，走 **emit-js 事件帧**（Tauri 事件语义）：
+  - `chat_v2_event_<sessionId>`：block 级事件，payload `{sequenceId, sessionId?, type, phase, messageId?, blockId?, chunk?, result?, error?, toolName?...}`
+  - `chat_v2_session_<sessionId>`：会话级事件，payload `{sequenceId, sessionId, eventType, messageId?, streamGeneration?, durationMs?, timestamp, usage?...}`
+- 注册：`plugin:event|listen`，args `{event, target:{kind:'Any'}, handler:<u32 callbackId>}`；服务端回 `listen-js{event, eventId, target, handlerId}` 帧确认；事件以 `emit-js{event, payload:<JSON字符串>, ids:[eventId]}` 下发，payload 需再 jsonDecode 一次。
+- type（EVENT_TYPE）常用：`thinking | content | tool_call | tool_call_preparing | rag | memory | web_search | mcp_tool | image_gen | anki_cards | variant_start/end | ...`（可扩展，未知类型上游按 generic 兜底）
+- phase（EVENT_PHASE）：`start | chunk | end | error`；end 帧可带 `result:{content|toolOutput}` 作为批量尾部补齐（batcher 合并后的一帧）。
+- eventType（SESSION_EVENT_TYPE）常用：`stream_start | stream_complete | stream_error | stream_cancelled | save_complete | summary_updated | ...`
+- block 结构（src/features/chat/core/types/block.ts）：`{id, type, status(pending|running|success|error), messageId, content?, toolName?, toolOutput?, error?}`；UI 按 block 渲染：thinking 折叠、content markdown、工具类 chips。
+- 历史加载：`chat_v2_load_messages_page {sessionId, offset?, limit?}` → `{messages: ChatMessage[], blocks: MessageBlock[], totalMessageCount, ...}`；会话列表：`chat_v2_list_sessions {status?, groupId?, limit?, offset?}` → ChatSession[]（id/title/updatedAt）。
+- 发送：`chat_v2_send_message {request:{sessionId, content, userMessageId, assistantMessageId}}` → 返回 assistantMessageId。
+- 单元测试对应：test/block_events_test.dart；实现：lib/app/block_events.dart（reducer）+ lib/app/chat_page.dart（UI）。
