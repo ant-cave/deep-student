@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../protocol.dart';
 import 'learning_hub_model.dart';
+import 'media_stream_player.dart';
+import 'pdf_stream_reader.dart';
+import 'protocol_stream.dart';
 
 /// Learning Hub（资料库）页 (B3)：文件访达 + 文档预览。
 ///
@@ -10,7 +13,8 @@ import 'learning_hub_model.dart';
 /// - 根目录浏览（dstu_list '/'）+ 逐级进入文件夹 + 面包屑返回
 /// - 列表项：类型图标 + 名称 + 更新时间；文件夹可进入，文件可预览
 /// - 文本/markdown 类用 dstu_get_content 拉全文渲染；pdf/媒体走
-///   `/api/protocol/<scheme>/<path>` HTTP 206 流式端点（PROTOCOL_NOTES §5）
+///   `/api/protocol/<scheme>/<path>` HTTP 206 流式端点（PROTOCOL_NOTES §5），
+///   B4-1 接入真实 PDF 阅读器（pdfx）与音视频播放器（video_player）
 /// - 页内返回：预览 → 列表（shell 顶栏返回箭头回 chat-v2）
 class LearningHubPage extends StatefulWidget {
   final DsProtocolClient? client;
@@ -32,9 +36,9 @@ class _LearningHubPageState extends State<LearningHubPage> {
   String? _previewName;
   String? _previewType; // dstu previewType-ish
   String? _previewText;
-  String? _previewUrl;
-  bool _previewLoading = false;
+  String? _previewUrl; // blob 路径（传给流式阅读器/播放器）
   String? _previewError;
+  bool _previewLoading = false;
 
   @override
   void initState() {
@@ -47,11 +51,7 @@ class _LearningHubPageState extends State<LearningHubPage> {
   void _deriveHttpBase() {
     final ws = widget.client?.wsUrl;
     if (ws == null || ws.isEmpty) return;
-    final uri = Uri.tryParse(ws);
-    if (uri == null || uri.host.isEmpty) return;
-    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
-    final port = uri.hasPort ? uri.port : (uri.scheme == 'wss' ? 443 : 80);
-    _httpBase = '$scheme://${uri.host}:$port';
+    _httpBase = httpBaseFromWsUrl(ws);
   }
 
   Future<void> _loadDir(String path) async {
@@ -126,14 +126,22 @@ class _LearningHubPageState extends State<LearningHubPage> {
     final pt = node.previewType;
     if (pt == 'pdf' || pt == 'audio' || pt == 'video' || pt == 'image') {
       // Streaming via the HTTP 206 protocol endpoint (PROTOCOL_NOTES §5):
+      // resolve the VFS blob path first (vfs_get_file_blob_path), then build
       // /api/protocol/<scheme>/<encodedPath>. pdfstream for pdf, filestream
       // for media, asset for images.
-      final scheme = streamSchemeFor(pt);
-      final encoded = Uri.encodeComponent(node.path);
-      setState(() {
-        _previewUrl = '$_httpBase/api/protocol/$scheme/$encoded';
-        _previewLoading = false;
-      });
+      final res = await client.invoke('vfs_get_file_blob_path', {'id': node.id});
+      if (!mounted) return;
+      if (res.ok && res.decoded is String && (res.decoded as String).isNotEmpty) {
+        setState(() {
+          _previewUrl = res.decoded as String;
+          _previewLoading = false;
+        });
+      } else {
+        setState(() {
+          _previewError = res.error ?? '文件流地址解析失败';
+          _previewLoading = false;
+        });
+      }
       return;
     }
     // Text-ish content: full text via dstu_get_content.
@@ -282,49 +290,56 @@ class _LearningHubPageState extends State<LearningHubPage> {
                         ),
                       )
                     : _previewUrl != null
-                        ? _StreamingPreview(url: _previewUrl!, kind: _previewType ?? '')
+                        ? _StreamingPreview(
+                            httpBase: _httpBase ?? '',
+                            filePath: _previewUrl!,
+                            kind: _previewType ?? '',
+                            name: _previewName,
+                          )
                         : Center(child: Text('该类型暂不支持预览', style: TextStyle(color: scheme.onSurfaceVariant))),
       ),
     ]);
   }
 }
 
-/// Streaming preview over the HTTP 206 endpoint. Images/network media render
-/// directly; PDFs and unsupported embeds fall back to an open-in-browser
-/// action (WebView shell lands in B4).
+/// Streaming preview over the HTTP 206 endpoint (B4-1): pdfx PDF reader for
+/// pdf, video_player for audio/video, InteractiveViewer image, text fallback.
 class _StreamingPreview extends StatelessWidget {
-  final String url;
+  final String httpBase;
+  final String filePath;
   final String kind;
-  const _StreamingPreview({required this.url, required this.kind});
+  final String? name;
+  const _StreamingPreview({
+    required this.httpBase,
+    required this.filePath,
+    required this.kind,
+    this.name,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (httpBase.isEmpty) {
+      return Center(child: Text('无法解析 Host HTTP 地址', style: TextStyle(color: scheme.error)));
+    }
+    if (kind == 'pdf') {
+      return PdfStreamReader(httpBase: httpBase, filePath: filePath);
+    }
+    if (kind == 'audio' || kind == 'video') {
+      return MediaStreamPlayer(
+        httpBase: httpBase,
+        filePath: filePath,
+        isAudio: kind == 'audio',
+        title: name,
+      );
+    }
     if (kind == 'image') {
+      final url = buildStreamUrl(httpBase, streamSchemeFor(kind), filePath);
       return InteractiveViewer(
         child: Image.network(url, fit: BoxFit.contain, errorBuilder: (_, __, ___) => _fallback(context, scheme)),
       );
     }
-    if (kind == 'audio') {
-      return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.headphones, size: 48, color: scheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          Text('音频流地址已就绪（播放器在 B4 接入）',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-        ]),
-      );
-    }
-    // pdf / video: URL ready; player shell in B4.
-    return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(kind == 'pdf' ? Icons.picture_as_pdf : Icons.movie,
-            size: 48, color: scheme.onSurfaceVariant),
-        const SizedBox(height: 12),
-        Text(kind == 'pdf' ? 'PDF 流式端点已就绪（阅读器在 B4 接入）' : '视频流式端点已就绪（播放器在 B4 接入）',
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-      ]),
-    );
+    return Center(child: Text('该类型暂不支持预览', style: TextStyle(color: scheme.onSurfaceVariant)));
   }
 
   Widget _fallback(BuildContext context, ColorScheme scheme) =>

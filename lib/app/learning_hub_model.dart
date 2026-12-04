@@ -70,11 +70,3 @@ int compareFinderEntries(DstuNode a, DstuNode b) {
   final next = nextOffset is int ? nextOffset : null;
   return (nextOffset: next, reachedOldest: next == null);
 }
-
-/// Streaming scheme mapping for /api/protocol/<scheme>/<path>
-/// (upstream platform.ts supportsStreamProtocol + WebUI endpoint usage).
-String streamSchemeFor(String previewType) => switch (previewType) {
-      'pdf' => 'pdfstream',
-      'audio' || 'video' => 'filestream',
-      _ => 'asset',
-    };

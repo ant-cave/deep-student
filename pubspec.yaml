@@ -1,7 +1,7 @@
 name: ds_flutter_client
 description: Deep Student Android MVP client (WebUI WebSocket protocol).
 publish_to: "none"
-version: 0.1.0
+version: 0.2.0
 
 environment:
   sdk: ^3.9.2
@@ -10,6 +10,10 @@ dependencies:
   flutter:
     sdk: flutter
   web_socket_channel: ^3.0.0
+  # B4-1: PDF 渲染（pdfx，纯 Dart+原生绑定，国内镜像可拉）
+  pdfx: ^2.9.2
+  # B4-1: 音视频播放（官方 exoplayer/avplayer 绑定，支持 http 流式 URL）
+  video_player: ^2.10.0
 
 dev_dependencies:
   flutter_test:
