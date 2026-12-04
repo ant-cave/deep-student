@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'views.dart';
 import 'chat_page.dart' as chat;
+import 'learning_hub_page.dart' as hub;
 import '../protocol.dart';
 
 /// Page factory for shell views (B1 §6). chat-v2 uses the full B2 ChatPage.
 Widget buildPage(BuildContext context, DsView view, {DsProtocolClient? client}) {
   if (view == DsView.chatV2) return chat.ChatPage(client: client);
+  if (view == DsView.learningHub) return hub.LearningHubPage(client: client);
   return PlaceholderPage(view: view);
 }
 

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../protocol.dart';
 import 'block_events.dart';
 import '../chat/events.dart';
+import '../chat/session_title.dart';
 import 'markdown_lite.dart';
 import 'views.dart';
 
@@ -38,6 +39,17 @@ class _ChatPageState extends State<ChatPage> {
   String? _activeSessionChannel;
   final List<SessionEntry> _sessions = [];
   bool _sessionsLoading = false;
+  /// Id of the in-flight assistant message (cancel_stream target).
+  String? _streamingMessageId;
+  /// Client-side fallback auto-title: fires once per session, only while
+  /// the session still has no real title (upstream workshop.prefill +
+  /// sessionTitleFromText rule; backend LLM summary overrides later via
+  /// the summary_updated session event).
+  bool _autoTitled = false;
+  /// History pagination (chat_v2_load_messages_page nextOffset).
+  int? _nextOffset;
+  bool _loadingOlder = false;
+  bool _reachedOldest = false;
   bool _sending = false;
   bool _historyDrawerOpen = false; // right-side sessions drawer (chatHeader)
   double _historyDrag = 0;
@@ -86,9 +98,15 @@ class _ChatPageState extends State<ChatPage> {
         event == _activeSessionChannel &&
         payload is Map) {
       final type = _reducer?.applySessionEvent(payload);
+      // Backend auto-generated title (upstream sessionEventHandler
+      // 'summary_updated'): refresh session list so the sidebar shows it.
+      if (payload['eventType'] == 'summary_updated' && payload['title'] is String) {
+        _refreshSessions();
+      }
       if (type == sessStreamStart) _sequencer.reset(); // fresh sequence window per round
       if (type == sessStreamComplete) _sequencer.skipGapAndFlush((e) {}); // tail flush
       if (type == sessStreamComplete || type == sessStreamError || type == sessStreamCancelled) {
+        _streamingMessageId = null;
         if (mounted) setState(() => _sending = false);
       }
     }
@@ -162,37 +180,80 @@ class _ChatPageState extends State<ChatPage> {
     });
     await client.listen(_activeEventChannel!, {'kind': 'Any'}, (p) => _onEvent(_activeEventChannel!, p));
     await client.listen(_activeSessionChannel!, {'kind': 'Any'}, (p) => _onEvent(_activeSessionChannel!, p));
-    // Load history page 1.
+    // Load history page 1 (tracks nextOffset for older-page loading).
+    _nextOffset = null;
+    _reachedOldest = false;
     final res = await client.invoke('chat_v2_load_messages_page', {'sessionId': sessionId});
     if (res.ok && res.decoded is Map) {
-      final data = res.decoded! as Map;
-      final messages = data['messages'];
-      final blocks = data['blocks'];
-      if (messages is List && blocks is List) {
-        final blockMap = <String, List<Map>>{};
-        for (final b in blocks.whereType<Map>()) {
-          blockMap.putIfAbsent(b['messageId'] as String? ?? '', () => []).add(b);
-        }
-        for (final m in messages.whereType<Map>()) {
-          final msg = ChatMessageState(m['id'] as String? ?? '',
-              isUser: (m['role'] as String? ?? 'assistant') == 'user');
-          for (final b in blockMap[m['id']] ?? const <Map>[]) {
-            final blk = ChatBlockState(b['id'] as String? ?? '', b['type'] as String? ?? 'generic');
-            blk.status = b['status'] as String? ?? 'success';
-            blk.content.write(b['content'] as String? ?? '');
-            msg.blocks.add(blk);
-          }
-          s.messages.add(msg);
-        }
-        if (mounted) setState(() {});
-        _scrollToBottom();
-      }
+      _applyHistoryPage(s, res.decoded! as Map);
     }
   }
 
   Future<void> _openSession(SessionEntry entry) async {
     setState(() => _historyDrawerOpen = false);
     await _attachSession(entry.id);
+  }
+
+  /// chat_v2_cancel_stream (upstream stop button): aborts the in-flight
+  /// stream; the backend emits stream_cancelled which clears _sending.
+  Future<void> _cancelStream() async {
+    final client = widget.client;
+    final mid = _streamingMessageId;
+    if (client == null || mid == null) return;
+    await client.invoke('chat_v2_cancel_stream', {'sessionId': _session!.sessionId, 'messageId': mid});
+  }
+
+  /// Older history page on scroll-to-top (nextOffset from the last page).
+  Future<void> _loadOlderMessages() async {
+    final client = widget.client;
+    final session = _session;
+    if (client == null || session == null || _loadingOlder || _reachedOldest) return;
+    if (_nextOffset == null) return;
+    _loadingOlder = true;
+    try {
+      final res = await client.invoke('chat_v2_load_messages_page', {
+        'sessionId': session.sessionId,
+        'offset': _nextOffset,
+        'limit': 20,
+      });
+      if (res.ok && res.decoded is Map) _applyHistoryPage(session, res.decoded! as Map, prepend: true);
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// Apply a load_messages_page response. [prepend] for older pages.
+  void _applyHistoryPage(ChatSessionState session, Map data, {bool prepend = false}) {
+    final messages = data['messages'];
+    final blocks = data['blocks'];
+    if (messages is! List || blocks is! List) return;
+    final next = data['nextOffset'];
+    _nextOffset = next is int ? next : null;
+    if (_nextOffset == null) _reachedOldest = true;
+    final blockMap = <String, List<Map>>{};
+    for (final b in blocks.whereType<Map>()) {
+      blockMap.putIfAbsent(b['messageId'] as String? ?? '', () => []).add(b);
+    }
+    final parsed = <ChatMessageState>[];
+    for (final m in messages.whereType<Map>()) {
+      final msg = ChatMessageState(m['id'] as String? ?? '',
+          isUser: (m['role'] as String? ?? 'assistant') == 'user');
+      for (final b in blockMap[m['id']] ?? const <Map>[]) {
+        final blk = ChatBlockState(b['id'] as String? ?? '', b['type'] as String? ?? 'generic');
+        blk.status = b['status'] as String? ?? 'success';
+        blk.content.write(b['content'] as String? ?? '');
+        msg.blocks.add(blk);
+      }
+      parsed.add(msg);
+    }
+    setState(() {
+      if (prepend) {
+        session.messages.insertAll(0, parsed);
+      } else {
+        session.messages.addAll(parsed);
+      }
+    });
+    if (!prepend) _scrollToBottom();
   }
 
   Future<void> _send() async {
@@ -209,6 +270,7 @@ class _ChatPageState extends State<ChatPage> {
     });
     _scrollToBottom();
     final assistantId = 'asst-${DateTime.now().millisecondsSinceEpoch}';
+    _streamingMessageId = assistantId;
     final res = await client.invoke('chat_v2_send_message', {
       'request': {
         'sessionId': sessionId,
@@ -217,6 +279,19 @@ class _ChatPageState extends State<ChatPage> {
         'assistantMessageId': assistantId,
       },
     });
+    if (!res.ok) _streamingMessageId = null;
+    // Client-side fallback auto-title (upstream: session named after the first
+    // user message via sessionTitleFromText; the host LLM summary updates it
+    // later through summary_updated). Only when no title arrived yet.
+    if (res.ok && !_autoTitled) {
+      _autoTitled = true;
+      final title = sessionTitleFromText(text);
+      if (title != null) {
+        client.invoke('chat_v2_update_session_settings',
+            {'sessionId': sessionId, 'settings': {'title': title}});
+        _refreshSessions();
+      }
+    }
     if (!res.ok && mounted) {
       setState(() {
         _sending = false;
@@ -277,14 +352,34 @@ class _ChatPageState extends State<ChatPage> {
       Expanded(
         child: session == null || session.messages.isEmpty
             ? Center(child: Text('开始新的会话', style: TextStyle(color: scheme.onSurfaceVariant)))
-            : ListView.builder(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                itemCount: session.messages.length,
-                itemBuilder: (context, i) => _MessageView(
-                  message: session.messages[i],
-                  streaming: _sending && i == session.messages.length - 1,
-                ),
+            : NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  // Pull-to-load-older: near the top fetches the previous page.
+                  if (n.metrics.pixels < 60 && n is ScrollEndNotification) {
+                    _loadOlderMessages();
+                  }
+                  return false;
+                },
+                child: Stack(children: [
+                  ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    itemCount: session.messages.length + (_loadingOlder ? 1 : 0),
+                    itemBuilder: (context, i) {
+                      if (_loadingOlder && i == 0) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+                        );
+                      }
+                      final idx = _loadingOlder ? i - 1 : i;
+                      return _MessageView(
+                        message: session.messages[idx],
+                        streaming: _sending && idx == session.messages.length - 1,
+                      );
+                    },
+                  ),
+                ]),
               ),
       ),
       SafeArea(
@@ -313,10 +408,16 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 8),
-            IconButton.filled(
-              onPressed: _sending ? null : _send,
-              icon: const Icon(Icons.arrow_upward),
-            ),
+            _sending
+                ? IconButton.filledTonal(
+                    onPressed: _cancelStream,
+                    tooltip: '停止生成',
+                    icon: const Icon(Icons.stop),
+                  )
+                : IconButton.filled(
+                    onPressed: _send,
+                    icon: const Icon(Icons.arrow_upward),
+                  ),
           ]),
         ),
       ),
