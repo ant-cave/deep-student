@@ -54,3 +54,42 @@
 - `lib/app/pages/*.dart`：8 个页面占位实现（结构对齐上游，内容 B2-B4 填充）。
 - `lib/app/theme.dart`：深色模式（Material 3 dark）+ 中文字体栈。
 - 系统返回键：PopScope 逐级回退（§4）。
+
+## 7. 源码级交互细节（第二版补充，逐条标注上游出处）
+
+### 7.1 抽屉几何与手势（MobileSlidingLayout.tsx）
+- 抽屉宽度：sidebarWidth='auto' 时 = 容器宽 − mainContentPeekWidth(默认 60px)，最小 280px（L375-377）——即**主内容始终露出 ~60px 作视觉提示**，不是全遮盖。
+- 边缘起手宽度：20px（edgeWidth 默认，L209）；边缘内起手布局手势优先，保证"随时可滑回"（L706-717）。
+- 切换阈值：位移 > 抽屉宽 × 0.3（threshold 默认 0.3，L210）。
+- fling 判定：指数平滑速度（0.7 旧 + 0.3 新瞬时），阈值 0.30 px/ms；松手前停顿 >100ms 视为无惯性不算 fling（P2-11，L596-606）。
+- 拖动中每帧直写 DOM 不走 setState（applyVisualTranslate）→ Flutter 实现用 Translation 手势直驱，settle 动画 250–350ms cubic-bezier(0.22,1,0.36,1)。
+- 手势豁免：input/textarea/contenteditable 内横向拖动是光标拖选，不触发布局手势（GESTURE_OPT_OUT_SELECTOR）；横向可滚动内容（代码块/宽表格/横滑卡片）放行原生滚动；PDF 查看器/思维导图画布/富文本编辑器内默认豁免（DEFAULT_GESTURE_IGNORE_SELECTOR），但边缘 20px 内起手仍优先布局手势。
+
+### 7.2 系统返回键完整优先链（androidBackCoordinator.ts）
+MainActivity.OnBackPressedCallback → handleAndroidBack()，按优先级数值降序（同优先级后注册先执行，栈语义）：
+1. **overlay 档 (100)**：Dialog/Sheet/抽屉/输入栏组合面板等显式注册的浮层；同档共存按注册时序（最后打开的先关）。
+2. **Radix 浮层兜底**：未显式注册但有 data-state="open" 的浮层（dialog/alertdialog/menu/listbox）→ 派发 Escape 关最上层。先于 view/navigation，保证"浮层还开着返回键不切走视图"。
+3. **view 档 (50)**：视图内部导航（如 Learning Hub 内部历史）。
+4. **navigation 档 (0)**：应用级视图历史 fallback（canGoBack ? goBack : false）。
+5. 都不消费 → native **moveTaskToBack**（退后台不杀进程），不是退出 App。
+- 抽屉打开时以 overlay 档注册 close；可见性守卫：保活但隐藏的实例（visibility:hidden 或无布局盒）不得吞返回键。
+- **Flutter 对应**：PopScope 栈 = 浮层(对话框/底部面板，后开先关) → 页内子导航 → 应用级返回（非 chat-v2 回 chat-v2）→ chat-v2 时 moveTaskToBack（App 退后台，用 moveToBackground 语义而非 pop）。
+
+### 7.3 启动器 Dock 磁贴规格（MobileSidebarNavigation.tsx）
+- 网格：grid-cols-3（无设置磁贴时），gap 2px（L154 grid gap-[2px]）。
+- 磁贴：min-h 56px、flex-col 居中、gap 6px（1.5=6px）、圆角 xl(12px)、px 0.5 py 2；图标 22px + 标签 text-xs(12px) medium；注释明确"56px 高度配 22px 图标 + text-xs，兼顾中英文避免截断"。
+- 激活态：bg primary/0.14 + 文字 shell-navigation-foreground + 内描边 ring primary/0.28（ring-1 inset）；非激活：文字 muted，hover 变亮。
+- 图标颜色：激活 text-primary，非激活 muted，hover foreground；transition-colors 150ms。
+- 标签单行截断（max-w-full truncate）；aria-current='page' 标记当前页。
+- 点击 → resolveNavEntryClick（闪卡中心保持在组内当前分区，否则回最近访问分区）→ navigate + 关抽屉。
+
+### 7.4 顶栏补充（UnifiedMobileHeader.tsx）
+- 按钮槽位优先级已记录（§3），补充：前进按钮槽位保留——后退产生前向历史时按钮只切 disabled，标题与右侧操作不横跳。
+- chrome 消失/出现走 motion presence（exit 沿 --panel-close-dur 350ms，opacity 过渡）。
+- 横屏（<md 且横屏）顶栏 40px；竖屏 56px + safe-area-top。
+- 侧边距：竖屏 calc(0.75rem + safe-area-left)；横屏 max(12px, safe-area-left)。
+
+### 7.5 视图切换（useAppViewState.ts）
+- 方向语义：目标在访问栈内 → 返回(-1)，新视图 → 前进(+1)；切换方向与视图同批更新，动画首帧方向即正确（<768px 层滑动画消费）。
+- 保活：visitedViews LRU（Map<view, timestamp>），只渲染访问过的页面，防无限增长。
+- URL ?shortcut= 消费后清除（library→learning-hub, review→flashcards, chat→chat-v2）；默认视图恒为 chat-v2。
