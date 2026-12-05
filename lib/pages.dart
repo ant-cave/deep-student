@@ -11,6 +11,10 @@ import 'app/todo_page.dart' as todo;
 import 'app/skills_page.dart' as skills;
 import 'app/data_page.dart' as data;
 import 'app/settings_page.dart' as settings;
+import 'features/notes/notes_page.dart' as notes;
+import 'features/mindmap/mindmap_page.dart' as mindmap;
+import 'features/practice/practice_page.dart' as practice;
+import 'features/insights/insights_page.dart' as insights;
 
 /// Page factory for shell views (B1 §6). chat-v2 uses the full B2 ChatPage.
 /// B5: media/todo/skills/data/settings 五个入口从占位换成真功能页。
@@ -23,6 +27,10 @@ Widget buildPage(BuildContext context, DsView view, {DsProtocolClient? client,
   if (view == DsView.todo) return todo.TodoPage(client: client);
   if (view == DsView.skillsManagement) return skills.SkillsPage(client: client);
   if (view == DsView.dataManagement) return data.DataPage(client: client);
+  if (view == DsView.notes) return notes.NotesPage(client: client);
+  if (view == DsView.mindmap) return mindmap.MindmapPage(client: client!); // MindmapPage 要求非空 client
+  if (view == DsView.practice) return practice.PracticePage(client: client);
+  if (view == DsView.insights) return insights.InsightsPage(client: client);
   if (view == DsView.settings) {
     return settings.SettingsPage(client: client, onThemeChanged: onThemeChanged);
   }

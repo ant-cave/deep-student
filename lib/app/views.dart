@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Canonical view ids, 1:1 with upstream CurrentView (mobile subset).
-enum DsView { chatV2, learningHub, media, todo, skillsManagement, flashcards, dataManagement, settings }
+enum DsView { chatV2, learningHub, media, todo, skillsManagement, flashcards, dataManagement, notes, mindmap, practice, insights, settings }
 
 extension DsViewMeta on DsView {
   String get id => switch (this) {
@@ -12,6 +12,10 @@ extension DsViewMeta on DsView {
         DsView.skillsManagement => 'skills-management',
         DsView.flashcards => 'flashcards',
         DsView.dataManagement => 'data-management',
+        DsView.notes => 'notes',
+        DsView.mindmap => 'mindmap',
+        DsView.practice => 'practice',
+        DsView.insights => 'insights',
         DsView.settings => 'settings',
       };
 
@@ -24,6 +28,10 @@ extension DsViewMeta on DsView {
         DsView.skillsManagement => '技能',
         DsView.flashcards => '闪卡',
         DsView.dataManagement => '数据',
+        DsView.notes => '笔记',
+        DsView.mindmap => '导图',
+        DsView.practice => '练习',
+        DsView.insights => '洞察',
         DsView.settings => '设置',
       };
 
@@ -35,6 +43,10 @@ extension DsViewMeta on DsView {
         DsView.skillsManagement => '技能管理',
         DsView.flashcards => '闪卡',
         DsView.dataManagement => '数据管理',
+        DsView.notes => '笔记',
+        DsView.mindmap => '思维导图',
+        DsView.practice => '练习',
+        DsView.insights => '学习洞察',
         DsView.settings => '设置',
       };
 
@@ -48,6 +60,11 @@ extension DsViewMeta on DsView {
     DsView.skillsManagement,
     DsView.flashcards,
     DsView.dataManagement,
+    // B6 新增模块（上游 navigation.ts 未注册，按模块序追加 launcher 滚动区）。
+    DsView.notes,
+    DsView.mindmap,
+    DsView.practice,
+    DsView.insights,
   ];
 
   /// Views whose page-level back should go home (mobileBackToHome default true;

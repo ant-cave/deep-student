@@ -87,6 +87,10 @@ class _LauncherTile extends StatelessWidget {
         DsView.skillsManagement => Icons.auto_awesome_outlined,
         DsView.flashcards => Icons.style_outlined,
         DsView.dataManagement => Icons.storage_outlined,
+        DsView.notes => Icons.edit_note_outlined,
+        DsView.mindmap => Icons.account_tree_outlined,
+        DsView.practice => Icons.quiz_outlined,
+        DsView.insights => Icons.insights_outlined,
         DsView.settings => Icons.settings_outlined,
       };
 

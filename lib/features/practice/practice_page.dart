@@ -361,8 +361,9 @@ class _PracticePageState extends State<PracticePage> {
       }
     }
     if (r != null) {
+      final result = r;
       setState(() {
-        s.results[q.id] = r;
+        s.results[q.id] = result;
         s.currentIndex++;
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

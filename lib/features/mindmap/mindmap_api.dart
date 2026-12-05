@@ -93,6 +93,7 @@ class MindmapApiResult<T> {
   final T? value;
   final String? error;
   final bool syncedToHost; // false = 仅本地
+  bool get ok => error == null;
   const MindmapApiResult.ok(this.value, {this.syncedToHost = true}) : error = null;
   const MindmapApiResult.failure(this.error)
       : value = null,
