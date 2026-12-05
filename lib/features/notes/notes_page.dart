@@ -465,7 +465,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     if (mounted) setState(() {});
     try {
       final updated = await _api.update(current!.id,
-          title: titleCtrl.text, contentMd: bodyCtrl.text);
+          title: titleCtrl.text, contentMd: bodyCtrl.text, tags: current!.tags);
       current = updated;
       saved = true;
       widget.onSaved?.call(updated);

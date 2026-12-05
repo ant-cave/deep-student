@@ -46,7 +46,7 @@ Future<void> main(List<String> args) async {
 
   // 3. update
   final updated = await api.update(created.id,
-      title: title, contentMd: '# 极限\n\n更新后内容 b6needle2$stamp');
+      title: title, contentMd: '# 极限\n\n更新后内容 b6needle2$stamp', tags: ['b6e2e']);
   check('notes_update 生效', updated.contentMd.contains('b6needle2$stamp'));
 
   // 4. search（FTS 全文）
