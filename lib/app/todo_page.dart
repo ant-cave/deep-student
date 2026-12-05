@@ -74,7 +74,7 @@ class _TodoPageState extends State<TodoPage> {
     final listId = _listId;
     if (client == null || listId == null || title.trim().isEmpty) return;
     final res = await client.invoke('todo_create_item',
-        {'todoListId': listId, 'title': title.trim(), 'priority': 'medium'});
+        {'input': {'todoListId': listId, 'title': title.trim(), 'priority': 'medium'}});
     if (!mounted) return;
     if (res.ok) {
       await _load();
