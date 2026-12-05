@@ -302,13 +302,15 @@ ReconciledStudyWindow reconcileStudyWindow(ReconcileStudyWindowInput input) {
   activeDays = activeDays > maxDays ? maxDays : activeDays;
   timedDays = timedDays > maxDays ? maxDays : timedDays;
 
+  // 展示分级（对齐上游 studyTimeReconciliation）：<60s 有计时用秒数展示，
+  // >=60s 用时长；无计时仅有活动数时用 activity。
   final StudyDisplayMode mode;
   if (studySeconds >= 60) {
     mode = StudyDisplayMode.duration;
-  } else if (totalActivities > 0) {
-    mode = StudyDisplayMode.activity;
   } else if (studySeconds > 0) {
     mode = StudyDisplayMode.seconds;
+  } else if (totalActivities > 0) {
+    mode = StudyDisplayMode.activity;
   } else {
     mode = StudyDisplayMode.empty;
   }

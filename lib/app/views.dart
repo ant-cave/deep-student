@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Canonical view ids, 1:1 with upstream CurrentView (mobile subset).
-enum DsView { chatV2, learningHub, media, todo, skillsManagement, flashcards, dataManagement, notes, mindmap, practice, insights, settings }
+enum DsView { chatV2, learningHub, media, todo, skillsManagement, flashcards, dataManagement, notes, mindmap, practice, insights, settings, pomodoro, learningToday, chatDeep }
 
 extension DsViewMeta on DsView {
   String get id => switch (this) {
@@ -17,6 +17,10 @@ extension DsViewMeta on DsView {
         DsView.practice => 'practice',
         DsView.insights => 'insights',
         DsView.settings => 'settings',
+        // B7 新增（上游 navigation.ts 未注册，id 为本端命名）
+        DsView.pomodoro => 'pomodoro',
+        DsView.learningToday => 'learning-today',
+        DsView.chatDeep => 'chat-deep',
       };
 
   /// Launcher label (upstream mobile.label fallback).
@@ -33,6 +37,10 @@ extension DsViewMeta on DsView {
         DsView.practice => '练习',
         DsView.insights => '洞察',
         DsView.settings => '设置',
+        // B7 新增（上游 navigation.ts 未注册，launcher label 为本端命名）
+        DsView.pomodoro => '番茄钟',
+        DsView.learningToday => '今日学习',
+        DsView.chatDeep => '对话检索',
       };
 
   String get title => switch (this) {
@@ -48,6 +56,9 @@ extension DsViewMeta on DsView {
         DsView.practice => '练习',
         DsView.insights => '学习洞察',
         DsView.settings => '设置',
+        DsView.pomodoro => '番茄钟',
+        DsView.learningToday => '今日学习',
+        DsView.chatDeep => '对话检索',
       };
 
   /// Launcher grid entries in upstream registration order (settings excluded —
@@ -65,6 +76,10 @@ extension DsViewMeta on DsView {
     DsView.mindmap,
     DsView.practice,
     DsView.insights,
+    // B7 新增模块（上游 navigation.ts 未注册，按模块序追加 launcher 滚动区）。
+    DsView.pomodoro,
+    DsView.learningToday,
+    DsView.chatDeep,
   ];
 
   /// Views whose page-level back should go home (mobileBackToHome default true;

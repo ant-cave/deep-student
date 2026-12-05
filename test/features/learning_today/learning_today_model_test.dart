@@ -47,12 +47,14 @@ void main() {
       List<StudyTimeDay> study = const [],
       List<PomoDailyLite> pomo = const [],
       List<FsrsDailyReview> fsrs = const [],
+      int pendingToday = 0,
       String start = '2026-11-29',
       String end = '2026-12-05',
     }) =>
         ReconcileStudyWindowInput(
             startKey: start, endKey: end, maxDays: 7,
-            studyTimeDaily: study, pomodoroDaily: pomo, fsrsDailyReviews: fsrs);
+            studyTimeDaily: study, pomodoroDaily: pomo, fsrsDailyReviews: fsrs,
+            pendingTodaySeconds: pendingToday);
 
     test('单日取计时来源最大值，不双算重叠计时器', () {
       final r = reconcileStudyWindow(input(
@@ -124,7 +126,7 @@ void main() {
 
     test('pendingTodaySeconds 并入 endKey', () {
       final r = reconcileStudyWindow(input(
-        pendingTodaySeconds: 120,
+        pendingToday: 120,
       ));
       expect(r.studySeconds, 120);
       expect(r.timedDays, 1);

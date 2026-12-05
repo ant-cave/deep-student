@@ -4,6 +4,7 @@ import '../protocol.dart';
 import 'learning_hub_model.dart';
 import 'media_stream_player.dart';
 import 'pdf_stream_reader.dart';
+import '../features/pdf_deep/pdf_deep_page.dart';
 import 'protocol_stream.dart';
 
 /// Learning Hub（资料库）页 (B3)：文件访达 + 文档预览。
@@ -290,12 +291,20 @@ class _LearningHubPageState extends State<LearningHubPage> {
                         ),
                       )
                     : _previewUrl != null
-                        ? _StreamingPreview(
+                        ? (_previewType == 'pdf' && widget.client != null
+                            // B7-pdf 深度阅读：有 client 时走深度页（书签/标注/双页），否则回落基础阅读器
+                            ? PdfDeepPage(
+                                key: ValueKey(_previewUrl),
+                                client: widget.client,
+                                httpBase: _httpBase,
+                                filePath: _previewUrl,
+                              )
+                            : _StreamingPreview(
                             httpBase: _httpBase ?? '',
                             filePath: _previewUrl!,
                             kind: _previewType ?? '',
                             name: _previewName,
-                          )
+                          ))
                         : Center(child: Text('该类型暂不支持预览', style: TextStyle(color: scheme.onSurfaceVariant))),
       ),
     ]);

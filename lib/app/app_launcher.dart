@@ -91,6 +91,9 @@ class _LauncherTile extends StatelessWidget {
         DsView.mindmap => Icons.account_tree_outlined,
         DsView.practice => Icons.quiz_outlined,
         DsView.insights => Icons.insights_outlined,
+        DsView.pomodoro => Icons.timer_outlined,
+        DsView.learningToday => Icons.today_outlined,
+        DsView.chatDeep => Icons.manage_search_outlined,
         DsView.settings => Icons.settings_outlined,
       };
 

@@ -9,11 +9,13 @@ import 'settings_page_model.dart';
 /// - 服务器地址/token：shared_preferences 持久化，保存后**重启应用生效**
 ///   （DsProtocolClient 在 main 里以常量初始化；改动写入后提示重启）
 /// - 主题：system/light/dark
-/// - 关于：版本 + 协议说明
+/// - B7-集成：新增「全量设置」分段，承载 B7 SettingsDeepPage（本机连接配置
+///   为客户端功能，上游 Settings.tsx 无此语义，故保留旧页并同页切换）。
 class SettingsPage extends StatefulWidget {
   final DsProtocolClient? client;
   final VoidCallback? onThemeChanged;
-  const SettingsPage({super.key, this.client, this.onThemeChanged});
+  final Widget? deepChild; // B7 SettingsDeepPage，由 pages.dart 注入
+  const SettingsPage({super.key, this.client, this.onThemeChanged, this.deepChild});
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -26,6 +28,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _themeMode = 'dark';
   String? _savedHint;
   String? _urlError;
+  int _segment = 0; // 0=连接与主题 1=全量设置(B7)
 
   @override
   void initState() {
@@ -81,6 +84,31 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final deep = widget.deepChild;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 0, icon: Icon(Icons.settings_input_antenna), label: Text('连接与主题')),
+              ButtonSegment(value: 1, icon: Icon(Icons.tune), label: Text('全量设置')),
+            ],
+            selected: {_segment},
+            onSelectionChanged: (s) => setState(() => _segment = s.first),
+          ),
+        ),
+        Expanded(
+          // IndexedStack 保活：连接配置输入不因切换分段丢失。
+          child: deep == null
+              ? _legacyBody(scheme)
+              : IndexedStack(index: _segment, children: [_legacyBody(scheme), deep]),
+        ),
+      ],
+    );
+  }
+
+  Widget _legacyBody(ColorScheme scheme) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -135,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
           leading: Icon(Icons.school_outlined),
           title: Text('DeepStudent Flutter 客户端'),
           subtitle: Text('v0.2.0 · WebUI WebSocket 协议（PROTOCOL_NOTES.md）\n'
-              '对话 / 资料库 / 闪卡 / 音视频 / 待办 / 技能 / 数据 / 设置'),
+              '对话 / 资源库 / 闪卡 / 音视频 / 待办 / 技能 / 数据 / 设置'),
           isThreeLine: true,
         ),
         ListTile(
