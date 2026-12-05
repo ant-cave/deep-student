@@ -4,13 +4,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../protocol.dart';
 import 'skills_page_model.dart';
 
-/// B5-skills: 技能管理页（上游 skills-management 对齐）。
+/// B5-skills: 技能管理页 —— 结构对齐上游 SkillsListBase（卡片列表）。
 ///
-/// - `plugin:manager|declarative-skills` 拉插件声明技能
-/// - `skill_list_directories` + `skill_read_file`（全局目录 ~/.dstu/skills
-///   由服务端视角枚举失败则降级为仅声明式技能）
-/// - 启用/禁用：客户端本地覆盖（shared_preferences 持久化，对齐上游
-///   skillEnableStorage 的 localStorage 语义），禁用置灰但不删除
+/// 上游形态（components/skills-management/SkillsList.tsx）：
+/// - 单列卡片（rounded-2xl）：标题行（名称 + 右上操作）→ 描述（2 行截断）→
+///   底部分隔线行（位置/徽标左，启停按钮右）
+/// - 停用：整卡内容 opacity-60 + 「已停用」徽标；启停是**右下角描边按钮**
+///   而非 Switch
+/// - 顶部统计行
 class SkillsPage extends StatefulWidget {
   final DsProtocolClient? client;
   const SkillsPage({super.key, this.client});
@@ -100,17 +101,21 @@ class _SkillsPageState extends State<SkillsPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final disabledCount = _disabled.length;
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
           child: Row(
             children: [
+              const Text('技能',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text('技能 ${_skills.length} 个 · 停用 ${_disabled.length} 个',
+                child: Text('${_skills.length} 个 · 停用 $disabledCount 个',
                     style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
               ),
-              IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+              IconButton(onPressed: _load, icon: const Icon(Icons.refresh, size: 20)),
             ],
           ),
         ),
@@ -121,39 +126,110 @@ class _SkillsPageState extends State<SkillsPage> {
                   ? Center(child: Text(_error!, style: TextStyle(color: scheme.error)))
                   : _skills.isEmpty
                       ? Center(child: Text('暂无技能', style: TextStyle(color: scheme.onSurfaceVariant)))
-                      : ListView.builder(
+                      // 上游为 grid（桌面 2-3 列），移动端单列卡片列表
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(12),
                           itemCount: _skills.length,
-                          itemBuilder: (context, i) {
-                            final s = _skills[i];
-                            final disabled = _disabled[s.id] == true;
-                            return ListTile(
-                              leading: Icon(
-                                s.loaded ? Icons.extension_outlined : Icons.extension_off_outlined,
-                                color: disabled ? scheme.onSurfaceVariant : scheme.primary,
-                              ),
-                              title: Text(
-                                s.name,
-                                style: TextStyle(
-                                  color: disabled ? scheme.onSurfaceVariant : scheme.onSurface,
-                                ),
-                              ),
-                              subtitle: Text(
-                                [s.description ?? '', s.source == 'global' ? '全局' : '插件']
-                                    .where((w) => w.isNotEmpty)
-                                    .join(' · '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                              ),
-                              trailing: Switch(
-                                value: !disabled,
-                                onChanged: (_) => _toggleDisabled(s),
-                              ),
-                            );
-                          },
+                          separatorBuilder: (_, __) => const SizedBox(height: 12),
+                          itemBuilder: (context, i) =>
+                              _skillCard(context, _skills[i]),
                         ),
         ),
       ],
+    );
+  }
+
+  /// 卡片结构对齐上游 SkillCard：标题行 → 描述 → 底部分隔线行（徽标 + 启停按钮）。
+  Widget _skillCard(BuildContext context, SkillEntry s) {
+    final scheme = Theme.of(context).colorScheme;
+    final disabled = _disabled[s.id] == true;
+    final dim = disabled ? 0.6 : 1.0;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Opacity(
+        opacity: dim,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 顶部：标题 + 来源徽标（上游右上操作区）
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(s.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: scheme.outlineVariant),
+                    ),
+                    child: Text(s.source == 'global' ? '全局' : '插件',
+                        style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              // 描述：2 行截断（上游 line-clamp-2）
+              Text(
+                s.description ?? '暂无描述',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, height: 1.4),
+              ),
+              const SizedBox(height: 10),
+              // 底部分隔线行：停用徽标左，启停按钮右（上游 bottom bar）
+              Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.5)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (disabled)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text('已停用',
+                          style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                    ),
+                  const Spacer(),
+                  // 启停按钮（上游为描边小按钮，非 Switch）
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _toggleDisabled(s),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: disabled
+                                ? scheme.primary.withValues(alpha: 0.35)
+                                : scheme.outlineVariant.withValues(alpha: 0.6)),
+                        color: disabled
+                            ? scheme.primary.withValues(alpha: 0.10)
+                            : scheme.surface.withValues(alpha: 0.4),
+                      ),
+                      child: Text(
+                        disabled ? '启用' : '停用',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: disabled ? scheme.primary : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

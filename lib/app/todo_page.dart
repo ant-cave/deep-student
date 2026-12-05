@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../protocol.dart';
 import 'todo_page_model.dart';
 
-/// B5-todo: 待办页（上游 features/todo 移动形态对齐）。
+/// B5-todo: 待办页 —— 结构对齐上游 TodoPage（features/todo/components）。
 ///
-/// - 进入时 todo_ensure_inbox 拿收件箱列表，todo_list_items 拉条目
-/// - 增（todo_create_item）/ 勾选（todo_toggle_item）/ 删（todo_delete_item）
-/// - 失败给出明确错误提示（写操作在只读 Host 上会报错而非静默）
+/// 上游移动形态（UI_SPEC §todo）：
+/// - 顶部工具条：标题「待办」+ 未完成计数徽标
+/// - 行结构（TodoItemRow）：复选框 + 标题（完成划线置灰）+ 截止日期 + 右侧
+///   DotsThree 更多菜单（删除等）
+/// - 底部扁平 QuickAdd 输入条（TodoQuickAdd）：Plus 图标 + 内嵌输入框 +
+///   发送，**无 FAB**；新增即回列表顶部
 class TodoPage extends StatefulWidget {
   final DsProtocolClient? client;
   const TodoPage({super.key, this.client});
@@ -21,11 +24,19 @@ class _TodoPageState extends State<TodoPage> {
   String? _error;
   String? _listId;
   List<TodoItem> _items = const [];
+  final _quickAddController = TextEditingController();
+  bool _adding = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _quickAddController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -69,14 +80,18 @@ class _TodoPageState extends State<TodoPage> {
     }
   }
 
-  Future<void> _add(String title) async {
+  Future<void> _quickAdd() async {
     final client = widget.client;
     final listId = _listId;
-    if (client == null || listId == null || title.trim().isEmpty) return;
+    final title = _quickAddController.text.trim();
+    if (client == null || listId == null || title.isEmpty || _adding) return;
+    setState(() => _adding = true);
     final res = await client.invoke('todo_create_item',
-        {'input': {'todoListId': listId, 'title': title.trim(), 'priority': 'medium'}});
+        {'input': {'todoListId': listId, 'title': title, 'priority': 'medium'}});
     if (!mounted) return;
+    setState(() => _adding = false);
     if (res.ok) {
+      _quickAddController.clear();
       await _load();
     } else {
       _showError(res.error ?? '新增失败');
@@ -115,25 +130,24 @@ class _TodoPageState extends State<TodoPage> {
     );
   }
 
-  Future<void> _showAddDialog() async {
-    final controller = TextEditingController();
-    final ok = await showDialog<bool>(
+  void _confirmDelete(TodoItem t) {
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('新建待办'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '要做什么？'),
-          onSubmitted: (_) => Navigator.pop(context, true),
-        ),
+        title: const Text('删除待办'),
+        content: Text('确定删除「${t.title}」？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('添加')),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _delete(t);
+            },
+            child: const Text('删除'),
+          ),
         ],
       ),
     );
-    if (ok == true) await _add(controller.text);
   }
 
   @override
@@ -141,34 +155,100 @@ class _TodoPageState extends State<TodoPage> {
     final scheme = Theme.of(context).colorScheme;
     final pending = _items.where((t) => !t.isCompleted).toList();
     final done = _items.where((t) => t.isCompleted).toList();
-    return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddDialog,
-        child: const Icon(Icons.add),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, style: TextStyle(color: scheme.error)),
-                      TextButton(onPressed: _load, child: const Text('重试')),
-                    ],
+    return Column(
+      children: [
+        // 工具条：标题 + 计数（上游 TodoPage header）
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
+            children: [
+              const Text('待办',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              if (pending.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                )
-              : _items.isEmpty
-                  ? Center(child: Text('暂无待办，点 + 新建', style: TextStyle(color: scheme.onSurfaceVariant)))
-                  : ListView(
-                      children: [
-                        if (pending.isNotEmpty)
-                          _sectionHeader(context, '待完成', pending.length),
-                        for (final t in pending) _todoTile(context, t),
-                        if (done.isNotEmpty) _sectionHeader(context, '已完成', done.length),
-                        for (final t in done) _todoTile(context, t),
-                      ],
+                  child: Text('${pending.length}',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: scheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w600)),
+                ),
+              const Spacer(),
+              IconButton(onPressed: _load, icon: const Icon(Icons.refresh, size: 20)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, style: TextStyle(color: scheme.error)),
+                          TextButton(onPressed: _load, child: const Text('重试')),
+                        ],
+                      ),
+                    )
+                  : _items.isEmpty
+                      ? Center(child: Text('暂无待办，在下方输入添加',
+                          style: TextStyle(color: scheme.onSurfaceVariant)))
+                      : ListView(
+                          children: [
+                            if (pending.isNotEmpty)
+                              _sectionHeader(context, '待完成', pending.length),
+                            for (final t in pending) _todoRow(context, t),
+                            if (done.isNotEmpty)
+                              _sectionHeader(context, '已完成', done.length),
+                            for (final t in done) _todoRow(context, t),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+        ),
+        // 底部扁平 QuickAdd（上游 TodoQuickAdd：Plus 图标 + 输入框，无 FAB）
+        SafeArea(
+          top: false,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),
+            ),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: _adding ? null : _quickAdd,
+                  icon: _adding
+                      ? const SizedBox(width: 18, height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.add, color: scheme.onSurfaceVariant),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _quickAddController,
+                    decoration: const InputDecoration(
+                      hintText: '快速添加待办…',
+                      isDense: true,
+                      border: InputBorder.none,
                     ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _quickAdd(),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _adding ? null : _quickAdd,
+                  icon: Icon(Icons.send, size: 20, color: scheme.primary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -182,7 +262,8 @@ class _TodoPageState extends State<TodoPage> {
     );
   }
 
-  Widget _todoTile(BuildContext context, TodoItem t) {
+  /// 行结构对齐上游 TodoItemRow：复选框 + 标题/截止 + DotsThree 菜单。
+  Widget _todoRow(BuildContext context, TodoItem t) {
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
       leading: Checkbox(
@@ -197,13 +278,19 @@ class _TodoPageState extends State<TodoPage> {
         ),
       ),
       subtitle: t.dueDate != null
-          ? Text('截止 $t.dueDate'.replaceFirst(r'$t', '').replaceFirst('dueDate', t.dueDate!),
+          ? Text('截止 ${t.dueDate}',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
           : null,
-      trailing: IconButton(
-        icon: Icon(Icons.delete_outline, size: 20, color: scheme.onSurfaceVariant),
-        onPressed: () => _delete(t),
+      trailing: PopupMenuButton<String>(
+        icon: Icon(Icons.more_vert, size: 20, color: scheme.onSurfaceVariant),
+        itemBuilder: (context) => [
+          const PopupMenuItem(value: 'delete', child: Text('删除')),
+        ],
+        onSelected: (v) {
+          if (v == 'delete') _confirmDelete(t);
+        },
       ),
+      onTap: () => _toggle(t),
     );
   }
 }
