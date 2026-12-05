@@ -10,7 +10,7 @@ library;
 String streamSchemeFor(String previewType) => switch (previewType) {
       'pdf' => 'pdfstream',
       'audio' || 'video' => 'filestream',
-      'image' => 'asset',
+      'image' || 'markdown' => 'asset',
       _ => 'filestream',
     };
 

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../protocol.dart';
 import 'views.dart';
-import 'pages.dart';
+import '../pages.dart';
 import 'back_background.dart';
 import 'app_launcher.dart';
 
@@ -15,7 +16,9 @@ import 'app_launcher.dart';
 /// - Android back button walks the stack: drawer open → close; page-level
 ///   back for pages with mobileBackToHome; otherwise exit.
 class MobileShell extends StatefulWidget {
-  const MobileShell({super.key});
+  final DsProtocolClient? client;
+  final VoidCallback? onThemeChanged;
+  const MobileShell({super.key, this.client, this.onThemeChanged});
 
   @override
   State<MobileShell> createState() => _MobileShellState();
@@ -144,7 +147,9 @@ class _MobileShellState extends State<MobileShell> {
                       Expanded(
                         child: _PageTransition(
                           back: _lastNavWasBack,
-                          child: buildPage(context, currentView),
+                          child: buildPage(context, currentView,
+                              client: widget.client,
+                              onThemeChanged: widget.onThemeChanged),
                         ),
                       ),
                     ]),

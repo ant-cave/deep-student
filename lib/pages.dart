@@ -1,0 +1,31 @@
+import 'package:flutter/material.dart';
+
+import 'package:ds_flutter_client/protocol.dart';
+
+import 'app/views.dart';
+import 'app/chat_page.dart' as chat;
+import 'app/flashcards_page.dart' as fc;
+import 'app/learning_hub_page.dart' as hub;
+import 'app/media_page.dart' as media;
+import 'app/todo_page.dart' as todo;
+import 'app/skills_page.dart' as skills;
+import 'app/data_page.dart' as data;
+import 'app/settings_page.dart' as settings;
+
+/// Page factory for shell views (B1 §6). chat-v2 uses the full B2 ChatPage.
+/// B5: media/todo/skills/data/settings 五个入口从占位换成真功能页。
+Widget buildPage(BuildContext context, DsView view, {DsProtocolClient? client,
+    void Function()? onThemeChanged}) {
+  if (view == DsView.chatV2) return chat.ChatPage(client: client);
+  if (view == DsView.learningHub) return hub.LearningHubPage(client: client);
+  if (view == DsView.flashcards) return fc.FlashcardsPage(client: client);
+  if (view == DsView.media) return media.MediaPage(client: client);
+  if (view == DsView.todo) return todo.TodoPage(client: client);
+  if (view == DsView.skillsManagement) return skills.SkillsPage(client: client);
+  if (view == DsView.dataManagement) return data.DataPage(client: client);
+  if (view == DsView.settings) {
+    return settings.SettingsPage(client: client, onThemeChanged: onThemeChanged);
+  }
+  // 不可达：所有 DsView 均已落地真页面。
+  return Center(child: Text(view.title));
+}

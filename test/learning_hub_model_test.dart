@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ds_flutter_client/app/protocol_stream.dart';
 import 'package:ds_flutter_client/app/learning_hub_model.dart';
 
 Map nodeJson({String type = 'file', String name = 'a.md', int updatedAt = 100, int? childCount, String previewType = ''}) =>
