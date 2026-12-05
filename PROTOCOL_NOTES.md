@@ -96,3 +96,51 @@
 - 历史加载：`chat_v2_load_messages_page {sessionId, offset?, limit?}` → `{messages: ChatMessage[], blocks: MessageBlock[], totalMessageCount, ...}`；会话列表：`chat_v2_list_sessions {status?, groupId?, limit?, offset?}` → ChatSession[]（id/title/updatedAt）。
 - 发送：`chat_v2_send_message {request:{sessionId, content, userMessageId, assistantMessageId}}` → 返回 assistantMessageId。
 - 单元测试对应：test/block_events_test.dart；实现：lib/app/block_events.dart（reducer）+ lib/app/chat_page.dart（UI）。
+
+## 9. 手机端本地跑后端可行性调研（B5 追加任务，时间盒 60min，仅结论不实现）
+
+调研对象：上游官方安卓端架构（`mobile/` + `docs/WEBUI-AND-PWA.md` §4.2 Local-Worker 全离线 PWA）。
+核心事实：上游安卓 = Capacitor 壳 + 系统 WebView 里跑 vite 构建的 UI，**后端 Host 是一个 Web Worker**
+（`mobile/dist/assets/host-worker-*.js`），SQLite 用 `@sqlite.org/sqlite-wasm` 的 **OPFS `opfs-sahpool` VFS**
+（`dstu-opfs` / `.deep-student` / 32 初始容量，占用冲突重试 7 次累计 9.5s），插件装配来自
+`host/profiles/mobile.json`（37 模块静态导入），主线程经 `MessageChannel`（`{kind:'dstu-connect', port}`）
+把 port 交给 Worker，协议与桌面 Electron utilityProcess 完全同构（`host/kernel/connection.ts serveHost`）。
+
+### 方案对比
+
+**方案 A（隐区内嵌无头 WebView 跑上游 Worker Host）——结论：可行但有明确成本，不建议现在做**
+- **产物现成**：`mobile/dist` 已是完整构建（85MB，含 `host-worker-qXXv-85B.js`、`sqlite3-Con_VOcu.wasm`、
+  `sqlite3-opfs-async-proxy` 等全部 Worker/OPFS 资产），不需要自己重新装配内核。
+- **WebView 限制**：
+  - `opfs-sahpool` 不需要 COOP/COEP 头（区别于 opfs VFS 的 SAB 路线），Android 系统 WebView（Chrome 109+）
+    支持 OPFS 同步访问句柄；上游已用 `webview-compat.ts` 兜底 URL.parse/AbortSignal.any（WebView <115），
+    说明上游官方也接受系统 WebView 版本碎片化，最低线大致 Android 9 / WebView 109。
+  - **同源独占**：一个 origin 只能有一个 Worker 持 OPFS 句柄 → 无头 WebView 与（若未来想）同 app 内
+    打开的其他 WebView 页不能共享内核，必须独占。
+  - **持久化风险**：WebView 是应用数据目录，卸载即清空；OPFS 有配额管理，`persistent-storage.ts` 已申请
+    persist 权限的模式可抄。
+- **桥接成本（最大成本项）**：上游主线程 ↔ Worker 走 `MessageChannel` port + `attach(port)` 壳协议。
+  Flutter 侧有两条路：
+  1. **JS bridge 直通**：无头 WebView 里一个 3 行胶水页 `new Worker(url)` + `MessageChannel`，把 port 的
+     消息经 `JavascriptChannel` 序列化转发给 Flutter（base64/JSON）。Dart 侧把现有 `DsProtocolClient`
+     的 WS 帧编解码换成 port 消息编解码（`wire.dart` 的 InvokeMessage 结构不变，传输层替换）。
+     估计 **3-5 天**，风险在二进制帧（rawBody）与背压。
+  2. **本地 HTTP 适配器**：WebView 内胶水页把 Host 协议适配成 `fetch` HTTP 服务（Host 本身有 WebUI
+     的 HTTP/WS 语义），Flutter 照旧走现有 `DsProtocolClient`。但 Worker 内无法监听 TCP 端口，只能
+     Service Worker 拦截或长轮询桥接——**成本反而更高，否决**。
+- **离线可用性**：方案 A 完成后即全离线（数据+内核都在端上），这是唯一能带来离线收益的方案；
+  缺点 dist 85MB 全打进 APK（现 APK 51.5MB → 约 130MB+）。
+- **UI 复刻联动**：若接受内嵌 WebView 跑上游 UI 本体（而非无头），界面 1:1 复刻问题同时消解——
+  这实际上就是"直接用上游 Capacitor 壳"，那 Flutter 客端的存在意义只剩原生插件差异，需要产品层决策。
+
+**方案 B（Flutter 原生重写数据层）——否决**：Host 内核是 37 模块的 Rust→TS 全栈（vfs/todo/media/
+governance/FSRS…），重写等于第二支产品，工作量人月级且永远追着上游契约跑。
+
+**方案 C（维持远程 Host，现状）——当前最优**：已全量落地并 e2e 验证；代价是无网不可用、延迟受 RTT。
+
+### 建议
+1. 近期维持方案 C；把"上游 UI 1:1 复刻"继续按控件结构对齐推进（B5 各页已按上游布局结构实现）。
+2. 若离线是硬需求：优先评估"直接分发上游 Capacitor 安卓端"（零开发成本拿到全离线）而非方案 A；
+   方案 A 仅在"要 Flutter 原生体验 + 离线"同时成立时立项，立项先做 JS bridge 的 1 天 spike 验证
+   port 消息过 `JavascriptChannel` 的吞吐与二进制帧。
+3. 无论哪条路，`mobile/dist` 构建产物与 `host/profiles/mobile.json` 是现成资产，不要重新装配内核。
