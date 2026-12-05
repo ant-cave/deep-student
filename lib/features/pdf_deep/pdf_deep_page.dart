@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
 
 import '../../protocol.dart';
-import '../../protocol_stream.dart';
+import '../../app/protocol_stream.dart';
 import 'pdf_deep_model.dart';
 
 class PdfDeepPage extends StatefulWidget {
@@ -28,7 +28,7 @@ class _PdfDeepPageState extends State<PdfDeepPage> {
   String? _error;
   bool _loading = true;
   int _pages = 0;
-  PdfViewState _view = PdfViewState();
+  final PdfViewState _view = PdfViewState();
   List<PdfBookmark> _bookmarks = [];
   List<PdfHighlight> _highlights = [];
   bool _showToc = false; // 侧栏：书签/标注
@@ -141,16 +141,14 @@ class _PdfDeepPageState extends State<PdfDeepPage> {
 
   int get _page {
     final c = _controller;
-    if (c == null) return _view.page;
-    try {
-      return c.page ?? _view.page;
-    } catch (_) {
-      return _view.page;
-    }
+    final p = c?.page;
+    if (p == null) return _view.page;
+    return p;
   }
 
   void _go(int page) {
-    final p = page.clamp(1, _pages <= 0 ? 1 : _pages);
+    final max = _pages <= 0 ? 1 : _pages;
+    final p = page < 1 ? 1 : (page > max ? max : page);
     setState(() => _view.page = p);
     _controller?.jumpToPage(p);
     _saveMeta();
@@ -225,8 +223,8 @@ class _PdfDeepPageState extends State<PdfDeepPage> {
   }
 
   String _pageViewLabel() {
-    if (_view.viewMode == PdfViewMode.single) return '${_page()} / $_pages';
-    final s = getSpreadStart(_page(), coverOffset: _view.coverOffset);
+    if (_view.viewMode == PdfViewMode.single) return '$_page / $_pages';
+    final s = getSpreadStart(_page, coverOffset: _view.coverOffset);
     final b = s + 1;
     return '$s-${b <= _pages ? b : s} / $_pages';
   }
@@ -248,34 +246,27 @@ class _PdfDeepPageState extends State<PdfDeepPage> {
       Expanded(
         child: pdfx.PdfView(
           controller: c,
+          scrollDirection: Axis.vertical,
           onPageChanged: (p) {
             _view.page = p;
           },
-          builders: pdfx.PdfViewBuilders<DefaultBuilderOptions>(
-            options: const DefaultBuilderOptions(),
-            documentLoaderBuilder: (_) =>
-                const Center(child: CircularProgressIndicator()),
-            pageLoaderBuilder: (_) =>
-                const Center(child: CircularProgressIndicator()),
-            errorBuilder: (_, e) => Center(child: Text('页面错误: $e')),
-          ),
         ),
       ),
       SafeArea(
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           IconButton(
-            onPressed: canNavigatePrev(_page(), _view.viewMode,
+            onPressed: canNavigatePrev(_page, _view.viewMode,
                     coverOffset: _view.coverOffset)
-                ? () => _go(getPrevNavigationPage(_page(), _view.viewMode, _pages,
+                ? () => _go(getPrevNavigationPage(_page, _view.viewMode, _pages,
                     coverOffset: _view.coverOffset))
                 : null,
             icon: const Icon(Icons.chevron_left),
           ),
           Text(_pageViewLabel()),
           IconButton(
-            onPressed: canNavigateNext(_page(), _view.viewMode, _pages,
+            onPressed: canNavigateNext(_page, _view.viewMode, _pages,
                     coverOffset: _view.coverOffset)
-                ? () => _go(getNextNavigationPage(_page(), _view.viewMode, _pages,
+                ? () => _go(getNextNavigationPage(_page, _view.viewMode, _pages,
                     coverOffset: _view.coverOffset))
                 : null,
             icon: const Icon(Icons.chevron_right),
@@ -361,13 +352,21 @@ class _PdfDeepPageState extends State<PdfDeepPage> {
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
-                  child: OutlinedButton.icon(
-                    onPressed: _highlights.isEmpty
-                        ? null
-                        : () => _exportSummary(context),
-                    icon: const Icon(Icons.ios_share),
-                    label: const Text('导出批注汇总 Markdown'),
-                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _addHighlight('（当前页标注）'),
+                      icon: const Icon(Icons.edit_note),
+                      label: Text('标注当前页（第 $_page 页）'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _highlights.isEmpty
+                          ? null
+                          : () => _exportSummary(context),
+                      icon: const Icon(Icons.ios_share),
+                      label: const Text('导出批注汇总 Markdown'),
+                    ),
+                  ]),
                 ),
               ),
             ]),

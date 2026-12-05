@@ -230,7 +230,7 @@ List<PdfHighlight> filterHighlights(
 // 来源回链与汇总导出（pdfSelectionActions.ts + pdfAnnotationList.ts S2/S4）
 // ============================================================================
 
-/// pdfref://<sourceId>?page=N&quote=…
+/// pdfref://sourceId?page=N 与 quote 参数
 String buildPdfQuoteHref(String sourceId, int page, [String? quote]) {
   final q = quote == null || quote.isEmpty
       ? ''
