@@ -1,0 +1,1 @@
+import{i as e}from"./main-DMhlcn2-.js";import{c as t}from"./markdownWindow-BKnxGMkh.js";const o="notes.editor.initial_line_window";async function c(i=e){try{const n=await i("get_setting",{key:o});return t(n)}catch{return t(void 0)}}async function l(i,n=e){const a=t(i);return await n("save_setting",{key:o,value:String(a)}),a}export{o as M,c as l,l as s};

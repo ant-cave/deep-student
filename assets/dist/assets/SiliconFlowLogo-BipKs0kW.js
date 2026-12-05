@@ -1,0 +1,1 @@
+import{t as e,c8 as n,x as r}from"./index-CA1AhEa-.js";const o=({className:s,alt:i="SiliconFlow"})=>e.jsx("span",{className:r("inline-flex aspect-square shrink-0 items-center justify-center",s),role:"img","aria-label":i,children:e.jsx(n,{size:"100%","aria-hidden":"true"})});export{o as S};

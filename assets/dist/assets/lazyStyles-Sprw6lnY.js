@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./katex-DSydD-fn.css"])))=>i.map(i=>d[i]);
+import{_ as l}from"./main-DMhlcn2-.js";const a=new Set;async function n(e,o){if(!a.has(e))try{await o(),a.add(e)}catch(r){console.warn(`[lazyStyles] Failed to load style "${e}":`,r)}}function s(e){return a.has(e)}let t=null;function i(){return t||(t=n("katex",()=>l(()=>Promise.resolve({}),__vite__mapDeps([0]),import.meta.url)),t)}function d(){s("katex")||i()}export{d as e,i as l};

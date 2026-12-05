@@ -16,6 +16,8 @@ dependencies:
   video_player: ^2.10.0
   # B5: 设置页服务器地址/token/主题持久化
   shared_preferences: ^2.3.0
+  # B9 方案A：本地内核 WebView 承载上游 dist（Worker + sqlite-wasm + OPFS）
+  webview_flutter: ^4.10.0
 
 dev_dependencies:
   flutter_test:
@@ -24,3 +26,27 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/dist/index.html
+    - assets/dist/assets/
+    - assets/dist/cmaps/
+    - assets/dist/fonts/paper-export/
+    - assets/dist/icons/providers/
+    - assets/dist/legal/
+    - assets/dist/standard_fonts/
+    - assets/dist/wallpapers/study-os/
+    - assets/dist/wasm/
+    - assets/dist/app-icon.png
+    - assets/dist/apple-touch-icon.png
+    - assets/dist/boot-theme.js
+    - assets/dist/boot.css
+    - assets/dist/deepstudent-logo.svg
+    - assets/dist/error-filter.js
+    - assets/dist/icon-192.png
+    - assets/dist/icon-512.png
+    - assets/dist/icon-maskable-512.png
+    - assets/dist/logo-black.svg
+    - assets/dist/pdf.worker.min.mjs
+    - assets/dist/pdf.worker.wrapper.mjs
+    - assets/dist/tauri.svg
+    - assets/dist/vite.svg

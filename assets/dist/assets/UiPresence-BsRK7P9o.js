@@ -1,0 +1,1 @@
+import{ag as d,t as u,x}from"./index-CA1AhEa-.js";function p({open:i,inClass:t,outClass:a,exitMs:s=150,enter:r="animation",className:o,children:c,...n}){const e=d(i,{exitMs:s,enter:r});return e.mounted?u.jsx("div",{...n,"data-state":e.exiting?"closed":"open","aria-hidden":e.exiting?!0:n["aria-hidden"],className:x(e.exiting?a:t,o),children:c}):null}export{p as U};

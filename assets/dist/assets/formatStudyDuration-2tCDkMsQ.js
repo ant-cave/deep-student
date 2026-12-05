@@ -1,0 +1,1 @@
+import{s as n}from"./studyLog-CDJvKtZU.js";function e(u,t){if(!(u>0))return t("heatmap.duration.zero");const{hours:r,minutes:a}=n(u);return r===0&&a===0?t("heatmap.duration.lessThanMinute"):r===0?t("heatmap.duration.minutes",{minutes:a}):a===0?t("heatmap.duration.hours",{hours:r}):t("heatmap.duration.hoursMinutes",{hours:r,minutes:String(a).padStart(2,"0")})}export{e as f};
