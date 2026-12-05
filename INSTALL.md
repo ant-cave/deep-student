@@ -3,7 +3,8 @@
 ## 1. APK
 
 - **路径（算力机）**：`/root/ds_flutter_client/build/app/outputs/flutter-apk/app-release.apk`
-- **大小**：51.5 MB（49 MiB），release 构建（字体 tree-shaking：MaterialIcons 1.6MB → 10KB）
+- **大小**：51.4 MB（49 MiB），release 构建（字体 tree-shaking：MaterialIcons 1.6MB → 10KB）
+- **UI 结构**：各页控件类型/位置/层级对齐上游手机版（todo 底部扁平 QuickAdd、skills 卡片列表等）
 - **签名**：debug 签名（不上架，仅真机安装），manifest 未设 debuggable，release 默认 `android:debuggable=false`
 - **安装**：传到手机（adb install / 网盘 / 局域网传输均可），允许"安装未知来源应用"后点开安装。
 
